@@ -20,7 +20,6 @@ public class ModEntry : IMod
         log = new(manifest);
         config = ModConfig.For("chemical_optimizations");
         ReactionOptimization.log = log;
-        Temp.log = log;
         AddWaterOptimization.log = log;
 
         bool_configs.Add("disable_nightly_sim", config.Define("disable_nightly_sim", true, "Chemical Optimizations", () => "Disable Nightly Chemical Simulation",
@@ -45,25 +44,9 @@ public class ModEntry : IMod
         };
 
         if (bool_configs["optimize_reactions"].Value) ReactionOptimization.AddReactions();
-
-        ModHelper.AddDebugPanel(modID, modID, "Chemical Optimizations", ["Tests"]);
-        ModHelper.AddDebugFunction(modID, "Tests", "Handle Filter", delegate
-        {
-            List<GameItem> filters = [];
-            for (int i = 0; i < 1000; i++) filters.Add(DirectoryMaster.Item("water_filter"));
-
-            Stopwatch stopwatch = Stopwatch.StartNew();
-            for (int i = 0; i < 1000; i++) WaterHelper.HandleFilter(RNG.Roll(10) ? "microbe" : "debris", RNG.GetRandomInt(0, 10000), null, filters[i]);
-            log.Log("Handle Filter took " + (stopwatch.ElapsedTicks * 1e-4).ToString() + " ms");
-
-            for (int i = 0; i < 1000; i++) filters[i].Destroy();
-            filters.Clear();
-        });
     }
     public void OnDisable()
     {
-        ModHelper.RemoveDebugFunctions(modID);
-        ModHelper.RemoveDebugPanel(modID, modID);
         if (ReactionOptimization.IsEnabled) ReactionOptimization.RemoveReactions();
         config.Save();
     }

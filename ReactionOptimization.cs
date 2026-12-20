@@ -515,43 +515,4 @@ namespace ChemicalOptimizations
             return !ModEntry.bool_configs["optimize_reactions"].Value;
         }
     }
-
-    [HarmonyPatch(typeof(EmporiumEntry), "Update")]
-    public static class Temp
-    {
-        internal static ModLog log;
-        private static double timer = 0;
-        private static double avg_time = 0;
-        private static int iter = 0;
-        static bool Prefix()
-        {
-            EmporiumEntry.Instance.Validate(false);
-            if (StoreUIManager.Instance.hoveringStoreUI) EmporiumEntry.Instance.DisableAllHandlersExceptDrag();
-            else if (DebugOwnershipToggleMode.Instance != null) EmporiumEntry.Instance.DisableAllHandlers();
-            else EmporiumEntry.Instance.EnableAllHandlers();
-
-            timer += Time.deltaTime;
-            if (timer >= 1)
-            {
-                timer -= 1;
-                Stopwatch stopwatch = Stopwatch.StartNew();
-
-                EmporiumEntry.Instance.OneSecPrefixFunction();
-                foreach (GameItem item in EmporiumEntry.Instance.GetAllItems()) 
-                    if (item != null && item.onOneSecondItemFunc != null) item.onOneSecondItemFunc(item, item.parentInventory, null);
-                foreach (GameItem item in HiddenStashHelper.GetParkedItems()) 
-                    if (item != null && item.onOneSecondItemFunc != null) item.onOneSecondItemFunc(item, item.parentInventory, null);
-                
-                avg_time *= iter;
-                avg_time += stopwatch.ElapsedTicks * 1e-4;
-                iter += 1;
-                avg_time /= iter;
-
-                log.Log("One second update took " + stopwatch.ElapsedTicks * 1e-4 + " ms");
-                if (iter % 100 == 0) log.Log("Average one second update time: " + avg_time.ToString() + " ms");
-            }
-
-            return false;
-        }
-    }
 }

@@ -103,7 +103,6 @@ namespace ChemicalOptimizations
     [HarmonyPatch(typeof(WaterHelper), nameof(WaterHelper.AddWater))]
     public static class AddWaterOptimization
     {
-        private static Stopwatch stopwatch;
         internal static ModLog log;
 
         public static Dictionary<string, float> default_distribution = WaterPremadeHelper.gutterflowContaminantDistribution;
@@ -147,7 +146,6 @@ namespace ChemicalOptimizations
         // This version is about 2x more performant
         static bool Prefix(GameItem waterContainer, int grade, int addAmount = -1, bool useRange = false, int lowPara = 0, int highPara = 1, bool initWaterFeature = true)
         {
-            stopwatch = Stopwatch.StartNew();
             if (!ModEntry.bool_configs["optimize_add_water"].Value) return true;
 
             if (!waterContainer.IsTag("LIQUID_CONTAINER_TAG")) return false;
