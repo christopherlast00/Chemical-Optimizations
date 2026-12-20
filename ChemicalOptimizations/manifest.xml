@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>chemical_optimizations</ID>
+  <Name>Chemical Optimizations</Name>
+  <Author>Christopherlast</Author>
+  <ModVersion>1.0</ModVersion>
+  <Description>Optimizes the game's chemical processes</Description>
+  <GameVersions>
+    <Version>1.0.0 - 1.0.1</Version>
+  </GameVersions>
+  <Prerequisites>
+    <Mod>liquid_library</Mod>
+  </Prerequisites>
+  <Assemblies>
+    <Assembly>ChemicalOptimizations.dll</Assembly>
+  </Assemblies>
+  <Capabilities />
+</Manifest>
