@@ -113,9 +113,9 @@ namespace ChemicalOptimizations
         public static readonly List<Tuple<int, int>> purity_ranges = [new(9990, 9999), new(9900, 9989), new(9800, 9899), new(9600, 9799), new(9000, 9599)];
 
         // The game uses current part strings instead of ids, so we have to convert back first
-        public static readonly Dictionary<string, string> current_part_to_identifier = new() {{"ORGANIC_WASTE_CURRENT_PART", "organic_waste"},
-            {"MICROBE_CURRENT_PART", "microbe"}, {"PHYSICAL_CONTAMINANT_CURRENT_PART", "physical_contaminant"}, {"CHEMICAL_CONTAMINANT_CURRENT_PART", "chemical_contaminant"},
-            {"MINERAL_CURRENT_PART", "mineral"}, {"HEAVY_METAL_CURRENT_PART", "heavy_metal"}};
+        public static readonly Dictionary<string, string> current_part_to_identifier = new() {{"CURRENT_PART_ORGANIC_WASTE", "organic_waste"},
+            {"CURRENT_PART_MICROBE", "microbe"}, {"CURRENT_PART_PHYSICAL_CONTAMINANT", "physical_contaminant"}, {"CURRENT_PART_CHEMICAL_CONTAMINANT", "chemical_contaminant"},
+            {"CURRENT_PART_MINERAL", "mineral"}, {"CURRENT_PART_HEAVY_METAL", "heavy_metal"}};
 
         public static void Init()
         {
@@ -141,13 +141,23 @@ namespace ChemicalOptimizations
 
                 water_distributions[i] = actual_distribution;
             }
+
+            log.Log("Water distributions compiled:");
+            log.Log("--------------");
+            foreach (Dictionary<string, float> water_distribution in water_distributions)
+            {
+                foreach (string id in water_distribution.Keys)
+                {
+                    log.Log(id + ": " + water_distribution[id].ToString());
+                }
+                log.Log("--------------");
+            }
         }
 
         // This version is about 2x more performant
         static bool Prefix(GameItem waterContainer, int grade, int addAmount = -1, bool useRange = false, int lowPara = 0, int highPara = 1, bool initWaterFeature = true)
         {
             if (!ModEntry.bool_configs["optimize_add_water"].Value) return true;
-
             if (!waterContainer.IsTag("LIQUID_CONTAINER_TAG")) return false;
 
             Dictionary<string, float> distribution = (grade < 0 || grade >= water_distributions.Count) ? default_distribution : water_distributions[grade];
@@ -156,15 +166,20 @@ namespace ChemicalOptimizations
             (Dictionary<string, int> container_contents, int total_contents) = ModLiquidLibrary.GetLiquidPartsInfoStr(waterContainer);
             addAmount = addAmount == -1 ? capacity - total_contents : Math.Min(capacity - total_contents, addAmount);
             if (addAmount <= 0) return false;
+            log.Log(addAmount);
 
             Tuple<int, int> purity_range = useRange ? new(lowPara, highPara) :
                 (grade < 0 || grade >= purity_ranges.Count) ? default_purity_range : purity_ranges[grade];
 
             int purity = !useRange && grade > 0 && grade < 4 ? RollLowerEdgeOptimization.Roll(purity_range.Item1, purity_range.Item2) :
                 RNG.GetRandomInt(purity_range.Item1, purity_range.Item2);
+            log.Log(purity);
 
-            int water_to_add = (purity * addAmount + 9999) / 10000;
+            // Can't use ints here, the numbers are way too large
+            int water_to_add = (int) (((long)purity * addAmount + 9999) / 10000);
             int contaminant_to_add = addAmount - water_to_add;
+            log.Log(water_to_add);
+            log.Log(contaminant_to_add);
 
             Dictionary<string, int> contaminants_added = [];
             double remainder = 0;
@@ -224,24 +239,7 @@ namespace ChemicalOptimizations
                 water_feature.customIntValue1 = water_purity;
                 water_feature.SetExposed(false);
 
-                // The UpdateContainerGoodType uses IsEmpty, so replace it with this because we already know if it is empty
-                bool is_household_good = waterContainer.IsGameItemType("HOUSEHOLD_GOOD");
-                if (total_contents + addAmount <= 0)
-                {
-                    waterContainer.RemoveGameItemType("WATER");
-                    waterContainer.SetGameItemType("HOUSEHOLD_GOOD");
-                }
-                else
-                {
-                    waterContainer.SetGameItemType("WATER");
-                    waterContainer.RemoveGameItemType("HOUSEHOLD_GOOD");
-                }
-
-                if (is_household_good != waterContainer.IsGameItemType("HOUSEHOLD_GOOD") && waterContainer.IsRootedInBackInv() && (waterContainer.parentInventory == null || waterContainer.parentInventory.GetParentItem() == null))
-                {
-                    waterContainer.RemoveFeatureRelatedToEvent();
-                    waterContainer.AddFeatureRelatedToEvent();
-                }
+                WaterHelper.UpdateContainerGoodType(waterContainer);
 
                 waterContainer.unitValue = WaterFeatureHelper.GetWaterPrice(total_contents + addAmount);
                 if (ItemMouseDragHandler.current.GetCurrentItem() != waterContainer &&
@@ -255,7 +253,7 @@ namespace ChemicalOptimizations
                     // I suppose this estimates the predicted purity after filling the bottle?
                     int volume = total_contents + addAmount;
                     int actual_purity = total_contents > 0 ? WaterFeatureHelper.GetWaterFeature(waterContainer).customIntValue1 : 0;
-                    int presumed_purity = (total_contents * actual_purity + water_to_add * 10000) / volume;
+                    int presumed_purity = (int) (((long)total_contents * actual_purity + water_to_add * 10000) / volume);
                     WaterFeatureHelper.SetPresumedPurity(waterContainer, presumed_purity);
                 }
             }

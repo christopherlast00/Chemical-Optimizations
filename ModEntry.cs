@@ -19,7 +19,7 @@ public class ModEntry : IMod
     {
         log = new(manifest);
         config = ModConfig.For("chemical_optimizations");
-        ReactionOptimization.log = log;
+
         AddWaterOptimization.log = log;
 
         bool_configs.Add("disable_nightly_sim", config.Define("disable_nightly_sim", true, "Chemical Optimizations", () => "Disable Nightly Chemical Simulation",

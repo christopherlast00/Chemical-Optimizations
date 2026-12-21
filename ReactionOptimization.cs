@@ -8,13 +8,10 @@ using UnityEngine;
 
 namespace ChemicalOptimizations
 {
-    // This optimization mainly works when there are actual reactions happening, not when reactions don't do anything.
-    // 
+    // After updating the liquid library, this function is now about 2x faster than the original, even when reactions are settled
     [HarmonyPatch(typeof(ChemicalHelper), nameof(ChemicalHelper.HandleTemperatureReaction))]
     public static class ReactionOptimization
     {
-        internal static ModLog log;
-
         private static readonly List<GenericLiquidReaction> reaction_replacements = [];
         private static bool is_enabled = false;
         public static bool IsEnabled {
@@ -22,6 +19,10 @@ namespace ChemicalOptimizations
         }
 
         public static readonly List<string> charrable_liquids = ["plant_matter", "starch", "sugar"];
+
+        private static readonly GenericLiquidReaction.GetLiquidContentType GetLiquidContent = GenericLiquidReaction.GetLiquidContent;
+        private static readonly GenericLiquidReaction.SetLiquidContentType SetLiquidContent = GenericLiquidReaction.SetLiquidContent;
+        private static readonly GenericLiquidReaction.ChangeLiquidContentType ChangeLiquidContent = GenericLiquidReaction.ChangeLiquidContent;
 
         internal static void AddReactions()
         {
@@ -42,33 +43,36 @@ namespace ChemicalOptimizations
         }
 
 
-        private static int MicrobeAlcoholReaction
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int MicrobeAlcoholReaction (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid microbe = Liquid.GetLiquidFromId("microbe");
             Liquid alcohol = Liquid.GetLiquidFromId("alcohol");
 
-            if ((double) container_contents[alcohol] / total_contents < 0.4) return 0;
-            if (container_contents[alcohol] == 0 || container_contents[microbe] == 0) return 0;
+            int alcohol_content = GetLiquidContent(container_contents, initial_contents, alcohol);
+            int microbe_content = GetLiquidContent(container_contents, initial_contents, microbe);
 
-            int to_remove = Math.Min(container_contents[alcohol], container_contents[microbe]);
+            if ((double) alcohol_content / total_contents < 0.4) return 0;
+            if (alcohol_content == 0 || microbe_content == 0) return 0;
+
+            int to_remove = Math.Min(alcohol_content, microbe_content);
             total_contents -= to_remove;
-            container_contents[microbe] -= to_remove;
+            ChangeLiquidContent(ref container_contents, initial_contents, microbe, -to_remove);
 
             return 1;
         }
 
-        private static int NomoreReaction
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int NomoreReaction (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             if (container_temp < 45 || container_temp > 55) return 0;
 
             Liquid dream_cap = Liquid.GetLiquidFromId("dream_cap_extract");
             Liquid reducing_agent = Liquid.GetLiquidFromId("reducing_agent");
-            int lipobond_content = container_contents[Liquid.GetLiquidFromId("lipobond_agent")];
-            int alcohol_content = container_contents[Liquid.GetLiquidFromId("alcohol")];
-            int dream_cap_content = container_contents[dream_cap];
-            int reducing_agent_content = container_contents[reducing_agent];
+            int lipobond_content = GetLiquidContent(container_contents, initial_contents, Liquid.GetLiquidFromId("lipobond_agent"));
+            int alcohol_content = GetLiquidContent(container_contents, initial_contents, Liquid.GetLiquidFromId("alcohol"));
+            int dream_cap_content = GetLiquidContent(container_contents, initial_contents, dream_cap);
+            int reducing_agent_content = GetLiquidContent(container_contents, initial_contents, reducing_agent);
             
             if (dream_cap_content <= 0 || reducing_agent_content <= 0 || lipobond_content <= 0) return 0;
             if ((double) alcohol_content / total_contents < 0.1) return 0;
@@ -80,36 +84,36 @@ namespace ChemicalOptimizations
             int to_process = (int) Math.Round(reaction_percent * max_reaction);
             to_process = Math.Min(Math.Max(to_process, 100), max_reaction);
 
-            container_contents[dream_cap] -= to_process;
-            container_contents[reducing_agent] -= to_process;
+            ChangeLiquidContent(ref container_contents, initial_contents, dream_cap, -to_process);
+            ChangeLiquidContent(ref container_contents, initial_contents, reducing_agent, -to_process);
 
             int nomore_amount = (int) Math.Round(to_process * 0.6);
-            container_contents[Liquid.GetLiquidFromId("nomore")] += nomore_amount;
-            container_contents[Liquid.GetLiquidFromId("debris")] += to_process - nomore_amount;
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("nomore"), nomore_amount);
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("debris"), to_process - nomore_amount);
 
             return 1;
         }
 
-        private static bool CharEarlyReaction
-            (GameItem container, int capacity, int total_contents, Dictionary<Liquid, int> container_contents, double container_temp)
+        private static bool CharEarlyReaction (GameItem container, int capacity, int total_contents,
+            Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, double container_temp)
         {
-            if (container_contents[Liquid.GetLiquidFromId("char")] <= 0) return false;
-            foreach (Liquid liquid in Liquid.Liquids) if (liquid.isEvaporative && container_contents[liquid] > 0) return false;
+            if (GetLiquidContent(container_contents, initial_contents, Liquid.GetLiquidFromId("char")) <= 0) return false;
+            foreach (Liquid liquid in Liquid.Liquids) if (liquid.isEvaporative && GetLiquidContent(container_contents, initial_contents, liquid) > 0) return false;
 
             return true;
         }
 
-        private static int SaltpeterReaction
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int SaltpeterReaction (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             if (container_temp < 20 || container_temp > 40) return 0;
 
             Liquid organic_waste = Liquid.GetLiquidFromId("organic_waste");
             Liquid mineral = Liquid.GetLiquidFromId("mineral");
 
-            int catalayst_content = container_contents[Liquid.GetLiquidFromId("catalytic_culture")];
-            int waste_content = container_contents[organic_waste];
-            int mineral_content = container_contents[mineral];
+            int catalayst_content = GetLiquidContent(container_contents, initial_contents, Liquid.GetLiquidFromId("catalytic_culture"));
+            int waste_content = GetLiquidContent(container_contents, initial_contents, organic_waste);
+            int mineral_content = GetLiquidContent(container_contents, initial_contents, mineral);
 
             if (catalayst_content <= 0 || waste_content <= 0 || mineral_content <= 0) return 0;
 
@@ -125,23 +129,23 @@ namespace ChemicalOptimizations
 
             total_contents -= mineral_used;
             
-            container_contents[Liquid.GetLiquidFromId("saltpeter")] += product;
-            container_contents[Liquid.GetLiquidFromId("debris")] += to_process - product;
-            container_contents[organic_waste] -= to_process;
-            container_contents[mineral] -= mineral_used;
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("saltpeter"), product);
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("debris"), to_process - product);
+            ChangeLiquidContent(ref container_contents, initial_contents, organic_waste, -to_process);
+            ChangeLiquidContent(ref container_contents, initial_contents, mineral, -mineral_used);
             return 1;
         }
 
-        private static int BlackpowderReaction
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int BlackpowderReaction (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid saltpeter = Liquid.GetLiquidFromId("saltpeter");
             Liquid sulfur = Liquid.GetLiquidFromId("sulfur");
             Liquid char_liquid = Liquid.GetLiquidFromId("char");
 
-            int saltpeter_content = container_contents[saltpeter];
-            int sulfur_content = container_contents[sulfur];
-            int char_content = container_contents[char_liquid];
+            int saltpeter_content = GetLiquidContent(container_contents, initial_contents, saltpeter);
+            int sulfur_content = GetLiquidContent(container_contents, initial_contents, sulfur);
+            int char_content = GetLiquidContent(container_contents, initial_contents, char_liquid);
 
             int possible_reactions = Math.Min(saltpeter_content / 15, Math.Min(char_content / 3, sulfur_content / 2));
             if (possible_reactions <= 0) return 0;
@@ -149,24 +153,24 @@ namespace ChemicalOptimizations
             int num_reactions = (int) (possible_reactions * 0.2);
             num_reactions = Math.Max(num_reactions, Math.Min(50, possible_reactions));
 
-            container_contents[Liquid.GetLiquidFromId("black_powder")] += 20 * num_reactions;
-            container_contents[saltpeter] -= 15 * num_reactions;
-            container_contents[sulfur] -= 3 * num_reactions;
-            container_contents[char_liquid] -= 2 * num_reactions;
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("black_powder"), 20 * num_reactions);
+            ChangeLiquidContent(ref container_contents, initial_contents, saltpeter, -15 * num_reactions);
+            ChangeLiquidContent(ref container_contents, initial_contents, sulfur, -3 * num_reactions);
+            ChangeLiquidContent(ref container_contents, initial_contents, char_liquid, -2 * num_reactions);
 
             return 1;
         }
 
-        private static int OrganicWasteMineralization
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int OrganicWasteMineralization (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid acid_liquid = Liquid.GetLiquidFromId("acid");
             Liquid base_liquid = Liquid.GetLiquidFromId("base");
             Liquid organic_waste = Liquid.GetLiquidFromId("organic_waste");
 
-            int acid_content = container_contents[acid_liquid];
-            int base_content = container_contents[base_liquid];
-            int waste_content = container_contents[organic_waste];
+            int acid_content = GetLiquidContent(container_contents, initial_contents, acid_liquid);
+            int base_content = GetLiquidContent(container_contents, initial_contents, base_liquid);
+            int waste_content = GetLiquidContent(container_contents, initial_contents, organic_waste);
             
             int disinfectant_content = acid_content + base_content;
             if (disinfectant_content <= 0 || waste_content <= 0) return 0;
@@ -177,24 +181,24 @@ namespace ChemicalOptimizations
 
             total_contents -= disinfectant_consumed + (int) Math.Ceiling(to_process * 0.9);
 
-            container_contents[acid_liquid] -= acid_consumed;
-            container_contents[base_liquid] -= disinfectant_consumed - acid_consumed;
-            container_contents[organic_waste] -= to_process;
-            container_contents[Liquid.GetLiquidFromId("mineral")] += to_process / 10;
+            ChangeLiquidContent(ref container_contents, initial_contents, acid_liquid, -acid_consumed);
+            ChangeLiquidContent(ref container_contents, initial_contents, base_liquid, acid_consumed - disinfectant_consumed);
+            ChangeLiquidContent(ref container_contents, initial_contents, organic_waste, -to_process);
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("mineral"), to_process / 10);
 
             return 1;
         }
 
-        private static int AcidBaseMicrobeKill
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int AcidBaseMicrobeKill (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid acid_liquid = Liquid.GetLiquidFromId("acid");
             Liquid base_liquid = Liquid.GetLiquidFromId("base");
             Liquid microbes = Liquid.GetLiquidFromId("microbe");
 
-            int acid_content = container_contents[acid_liquid];
-            int base_content = container_contents[base_liquid];
-            int microbe_content = container_contents[microbes];
+            int acid_content = GetLiquidContent(container_contents, initial_contents, acid_liquid);
+            int base_content = GetLiquidContent(container_contents, initial_contents, base_liquid);
+            int microbe_content = GetLiquidContent(container_contents, initial_contents, microbes);
             
             int disinfectant_content = acid_content + base_content;
             if (disinfectant_content <= 0 || microbe_content <= 0) return 0;
@@ -205,23 +209,23 @@ namespace ChemicalOptimizations
 
             total_contents -= disinfectant_consumed + to_process;
 
-            container_contents[acid_liquid] -= acid_consumed;
-            container_contents[base_liquid] -= disinfectant_consumed - acid_consumed;
-            container_contents[microbes] -= to_process;
+            ChangeLiquidContent(ref container_contents, initial_contents, acid_liquid, -acid_consumed);
+            ChangeLiquidContent(ref container_contents, initial_contents, base_liquid, acid_consumed - disinfectant_consumed);
+            ChangeLiquidContent(ref container_contents, initial_contents, microbes, -to_process);
 
             return 1;
         }
 
-        private static int StabilizingAgentSedimentation
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int StabilizingAgentSedimentation (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid acid_liquid = Liquid.GetLiquidFromId("acid");
             Liquid base_liquid = Liquid.GetLiquidFromId("base");
             Liquid stabilizing_agent = Liquid.GetLiquidFromId("stabilizing_agent");
 
-            int acid_content = container_contents[acid_liquid];
-            int base_content = container_contents[base_liquid];
-            int stabilizing_content = container_contents[stabilizing_agent];
+            int acid_content = GetLiquidContent(container_contents, initial_contents, acid_liquid);
+            int base_content = GetLiquidContent(container_contents, initial_contents, base_liquid);
+            int stabilizing_content = GetLiquidContent(container_contents, initial_contents, stabilizing_agent);
 
             int disinfectant_content = acid_content + base_content;
             int possible_reactions = Math.Min(disinfectant_content, stabilizing_content);
@@ -233,24 +237,25 @@ namespace ChemicalOptimizations
 
             total_contents -= acid_consumed + base_consumed;
 
-            container_contents[stabilizing_agent] -= to_process;
-            container_contents[Liquid.GetLiquidFromId("debris")] += to_process;
-            container_contents[acid_liquid] -= acid_consumed;
-            container_contents[base_liquid] -= base_consumed;
+            ChangeLiquidContent(ref container_contents, initial_contents, stabilizing_agent, -to_process);
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("debris"), to_process);
+            ChangeLiquidContent(ref container_contents, initial_contents, acid_liquid, -acid_consumed);
+            ChangeLiquidContent(ref container_contents, initial_contents, base_liquid, -base_consumed);
 
             return 1;
         }
 
         private static GenericLiquidReaction.ProcessReaction Precipitation(string identifier) =>
-            delegate (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+            delegate  (GameItem container, int capacity, ref int total_contents,
+                ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
             {
                 Liquid acid_liquid = Liquid.GetLiquidFromId("acid");
                 Liquid base_liquid = Liquid.GetLiquidFromId("base");
                 Liquid precipitate = Liquid.GetLiquidFromId(identifier);
 
-                int acid_content = container_contents[acid_liquid];
-                int base_content = container_contents[base_liquid];
-                int precipitate_content = container_contents[precipitate];
+                int acid_content = GetLiquidContent(container_contents, initial_contents, acid_liquid);
+                int base_content = GetLiquidContent(container_contents, initial_contents, base_liquid);
+                int precipitate_content = GetLiquidContent(container_contents, initial_contents, precipitate);
 
                 int diff = Math.Max(acid_content, base_content) - Math.Min(acid_content, base_content);
                 int possible_reactions = Math.Min(diff, precipitate_content);
@@ -261,22 +266,22 @@ namespace ChemicalOptimizations
                 
                 total_contents -= to_process;
 
-                container_contents[acid_liquid] -= acid_consumed;
-                container_contents[base_liquid] -= to_process - acid_consumed;
-                container_contents[precipitate] -= to_process;
-                container_contents[Liquid.GetLiquidFromId("debris")] += to_process;
+                ChangeLiquidContent(ref container_contents, initial_contents, acid_liquid, -acid_consumed);
+                ChangeLiquidContent(ref container_contents, initial_contents, base_liquid, acid_consumed - to_process);
+                ChangeLiquidContent(ref container_contents, initial_contents, precipitate, -to_process);
+                ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("debris"), to_process);
 
                 return 1;
             };
 
-        private static int LipobondSedimentation
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int LipobondSedimentation (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid lipobond = Liquid.GetLiquidFromId("lipobond_agent");
             Liquid fat = Liquid.GetLiquidFromId("fat");
 
-            int lipobond_content = container_contents[lipobond];
-            int fat_content = container_contents[fat];
+            int lipobond_content = GetLiquidContent(container_contents, initial_contents, lipobond);
+            int fat_content = GetLiquidContent(container_contents, initial_contents, fat);
 
             int max_reactions = Math.Min(fat_content, lipobond_content * 8);
             if (max_reactions <= 0) return 0;
@@ -286,21 +291,21 @@ namespace ChemicalOptimizations
             
             total_contents -= to_process;
 
-            container_contents[lipobond] -= lipobond_consumed;
-            container_contents[Liquid.GetLiquidFromId("debris")] += lipobond_consumed;
-            container_contents[fat] -= to_process;
+            ChangeLiquidContent(ref container_contents, initial_contents, lipobond, -lipobond_consumed);
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("debris"), lipobond_consumed);
+            ChangeLiquidContent(ref container_contents, initial_contents, fat, -to_process);
 
             return 1;
         }
 
-        private static int AcidBaseNeutralization
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int AcidBaseNeutralization (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid acid_liquid = Liquid.GetLiquidFromId("acid");
             Liquid base_liquid = Liquid.GetLiquidFromId("base");
 
-            int acid_content = container_contents[acid_liquid];
-            int base_content = container_contents[base_liquid];
+            int acid_content = GetLiquidContent(container_contents, initial_contents, acid_liquid);
+            int base_content = GetLiquidContent(container_contents, initial_contents, base_liquid);
 
             if (acid_content <= 0 || base_content <= 0) return 0;
 
@@ -308,23 +313,23 @@ namespace ChemicalOptimizations
             int to_process = Math.Min(max_reactions, Math.Max(1000, (int) (max_reactions * 0.1)));
 
             total_contents -= to_process * 2;
-            container_contents[acid_liquid] -= to_process;
-            container_contents[base_liquid] -= to_process;
+            ChangeLiquidContent(ref container_contents, initial_contents, acid_liquid, -to_process);
+            ChangeLiquidContent(ref container_contents, initial_contents, base_liquid, -to_process);
 
             return 1;
         }
 
-        private static int FantaReaction
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int FantaReaction (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             if (container_temp < 110 || container_temp > 130) return 0;
 
             Liquid methylol = Liquid.GetLiquidFromId("methylol");
             Liquid reducing_agent = Liquid.GetLiquidFromId("reducing_agent");
 
-            int methylol_content = container_contents[methylol];
-            int reducing_content = container_contents[reducing_agent];
-            int stabilizing_content = container_contents[Liquid.GetLiquidFromId("stabilizing_agent")];
+            int methylol_content = GetLiquidContent(container_contents, initial_contents, methylol);
+            int reducing_content = GetLiquidContent(container_contents, initial_contents, reducing_agent);
+            int stabilizing_content = GetLiquidContent(container_contents, initial_contents, Liquid.GetLiquidFromId("stabilizing_agent"));
 
             if (methylol_content <= stabilizing_content || reducing_content <= 0) return 0;
 
@@ -334,26 +339,26 @@ namespace ChemicalOptimizations
             // Many a histiorian has studied it, yet none understood how the fuck it gets the right answer every time
             total_contents -= (int) Math.Ceiling(to_process * 1.75) - (int) Math.Floor(to_process * 0.1);
 
-            container_contents[methylol] -= to_process;
-            container_contents[reducing_agent] -= (int) Math.Round(to_process * 0.75);
-            container_contents[Liquid.GetLiquidFromId("fanta")] += (int) Math.Round(to_process * 0.1);
+            ChangeLiquidContent(ref container_contents, initial_contents, methylol, -to_process);
+            ChangeLiquidContent(ref container_contents, initial_contents, reducing_agent, -(int) Math.Round(to_process * 0.75));
+            ChangeLiquidContent(ref container_contents, initial_contents, Liquid.GetLiquidFromId("fanta"), (int) Math.Round(to_process * 0.1));
 
             return 1;
         }
 
-        private static int ChlorineReaction
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int ChlorineReaction (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             Liquid chlorine = Liquid.GetLiquidFromId("chlorine");
             Liquid chem_contaminant = Liquid.GetLiquidFromId("chemical_contaminant");
             Liquid microbes = Liquid.GetLiquidFromId("microbe");
             Liquid culture = Liquid.GetLiquidFromId("catalytic_culture");
 
-            int chlorine_content = container_contents[chlorine];
-            int chem_content = container_contents[chem_contaminant];
-            int microbe_content = container_contents[microbes];
-            int water_content = container_contents[Liquid.GetLiquidFromId("water")];
-            int culture_content = container_contents[culture];
+            int chlorine_content = GetLiquidContent(container_contents, initial_contents, chlorine);
+            int chem_content = GetLiquidContent(container_contents, initial_contents, chem_contaminant);
+            int microbe_content = GetLiquidContent(container_contents, initial_contents, microbes);
+            int water_content = GetLiquidContent(container_contents, initial_contents, Liquid.GetLiquidFromId("water"));
+            int culture_content = GetLiquidContent(container_contents, initial_contents, culture);
 
             if (water_content <= 0 || chlorine_content <= 0) return 0;
 
@@ -373,26 +378,26 @@ namespace ChemicalOptimizations
 
             total_contents -= culture_removed + microbes_removed + chem_removed + chlorine_content - chlorine_remaining;
 
-            container_contents[culture] -= culture_removed;
-            container_contents[microbes] -= microbes_removed;
-            container_contents[chem_contaminant] -= chem_removed;
-            container_contents[chlorine] = chlorine_remaining;
+            ChangeLiquidContent(ref container_contents, initial_contents, culture, -culture_removed);
+            ChangeLiquidContent(ref container_contents, initial_contents, microbes, -microbes_removed);
+            ChangeLiquidContent(ref container_contents, initial_contents, chem_contaminant, -chem_removed);
+            SetLiquidContent(ref container_contents, chlorine, chlorine_remaining);
 
             return 1;
         }
 
-        private static int BoilingReaction
-            (GameItem container, int capacity, ref int total_contents, ref Dictionary<Liquid, int> container_contents, ref double container_temp)
+        private static int BoilingReaction (GameItem container, int capacity, ref int total_contents,
+            ref Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, ref double container_temp)
         {
             int change = 0;
             foreach (Liquid liquid in Liquid.Liquids)
             {
                 if (!liquid.isEvaporative || liquid.boilingPoint > container_temp) continue;
 
-                int content = container_contents[liquid];
+                int content = GetLiquidContent(container_contents, initial_contents, liquid);
                 int to_remove = (int) Math.Min(Math.Max(content * 0.2, 100), content);
 
-                container_contents[liquid] -= to_remove;
+                ChangeLiquidContent(ref container_contents, initial_contents, liquid, -to_remove);
                 total_contents -= to_remove;
             }
             return change;
