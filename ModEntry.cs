@@ -29,7 +29,9 @@ public class ModEntry : IMod
         bool_configs.Add("optimize_reactions", config.Define("optimize_reactions", true, "Chemical Optimizations", () => "Optimize Reactions",
             () => "Slightly optimizes vanilla liquid container reactions."));
         bool_configs.Add("optimize_add_water", config.Define("optimize_add_water", true, "Chemical Optimizations", () => "Optimize Water Faucet",
-            () => "Makes the water faucet fill bottles faster, as well as a few other things that add water to bottles."));
+            () => "Makes the water faucet fill bottles faster, as well as speeding up a few related functions."));
+        bool_configs.Add("optimize_empty_water", config.Define("optimize_empty_water", true, "Chemical Optimizations", () => "Optimize Drain",
+            () => "Makes the drain empty bottles much faster"));
 
         ReactionOptimization.InitReactions();
         AddWaterOptimization.Init();

@@ -142,6 +142,7 @@ namespace ChemicalOptimizations
                 water_distributions[i] = actual_distribution;
             }
 
+            // Left these logs in so it can be quickly diagnosed when a new liquid is needed in the contaminant list
             log.Log("Water distributions compiled:");
             log.Log("--------------");
             foreach (Dictionary<string, float> water_distribution in water_distributions)
@@ -166,20 +167,16 @@ namespace ChemicalOptimizations
             (Dictionary<string, int> container_contents, int total_contents) = ModLiquidLibrary.GetLiquidPartsInfoStr(waterContainer);
             addAmount = addAmount == -1 ? capacity - total_contents : Math.Min(capacity - total_contents, addAmount);
             if (addAmount <= 0) return false;
-            log.Log(addAmount);
 
             Tuple<int, int> purity_range = useRange ? new(lowPara, highPara) :
                 (grade < 0 || grade >= purity_ranges.Count) ? default_purity_range : purity_ranges[grade];
 
             int purity = !useRange && grade > 0 && grade < 4 ? RollLowerEdgeOptimization.Roll(purity_range.Item1, purity_range.Item2) :
                 RNG.GetRandomInt(purity_range.Item1, purity_range.Item2);
-            log.Log(purity);
 
             // Can't use ints here, the numbers are way too large
             int water_to_add = (int) (((long)purity * addAmount + 9999) / 10000);
             int contaminant_to_add = addAmount - water_to_add;
-            log.Log(water_to_add);
-            log.Log(contaminant_to_add);
 
             Dictionary<string, int> contaminants_added = [];
             double remainder = 0;
