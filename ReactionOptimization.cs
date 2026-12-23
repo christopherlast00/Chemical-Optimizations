@@ -97,9 +97,7 @@ namespace ChemicalOptimizations
         private static bool CharEarlyReaction (GameItem container, int capacity, int total_contents,
             Dictionary<Liquid, int> container_contents, Dictionary<Liquid, int> initial_contents, double container_temp)
         {
-            if (GetLiquidContent(container_contents, initial_contents, Liquid.GetLiquidFromId("char")) <= 0) return false;
             foreach (Liquid liquid in Liquid.Liquids) if (liquid.isEvaporative && GetLiquidContent(container_contents, initial_contents, liquid) > 0) return false;
-
             return true;
         }
 
