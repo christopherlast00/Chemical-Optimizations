@@ -71,15 +71,13 @@ namespace ChemicalOptimizations
                     total_contents += actual_add;
                 }
 
-                // Destroying items takes a significant portion of the time, ~10-50%
+                // Destroying items takes a significant portion of the time, ~50% or more
                 item.Destroy();
 
                 __result = true;
             }
 
-            // This function takes anywhere from 50-90% of the time because setting tags is so slow
-            // Along with destroying items, it takes almost all of the time
-            ModLiquidLibrary.SetContainerContentsNoRemove(container, modified_contents, true);
+            ModLiquidLibrary.SetContainerContentsNoRemove(container, modified_contents);
             WaterFeatureHelper.UpdateWaterFeature(container, false);
             SpriteHelper.UpdateWaterContainerSprite(container);
 

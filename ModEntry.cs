@@ -32,6 +32,8 @@ public class ModEntry : IMod
             () => "Makes the water faucet fill bottles faster, as well as speeding up a few related functions."));
         bool_configs.Add("optimize_empty_water", config.Define("optimize_empty_water", true, "Chemical Optimizations", () => "Optimize Drain",
             () => "Makes the drain empty bottles much faster"));
+        bool_configs.Add("optimize_heating_plate", config.Define("optimize_heating_plate", true, "Chemical Optimizations", () => "Optimize Heating Plate",
+            () => "Optimizes the heating plate's one second function"));
 
         ReactionOptimization.InitReactions();
         AddWaterOptimization.Init();
